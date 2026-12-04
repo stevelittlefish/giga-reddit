@@ -39,3 +39,35 @@ export function extendChain(chain, found) {
   }
   return out;
 }
+
+/**
+ * Climbs up to maxPages pages towards the post, fetching each missing
+ * ancestor's page with fetchPage(path), which resolves to { post, comments }
+ * as content.js's readThreadPage returns them. onProgress(chain) hears every
+ * step. Resolves to { chain, postBody, stopReason }: postBody is the post's
+ * text if a fetched page had it, and stopReason says why it stopped short of
+ * both the post and its page budget, or is null. stopReason is worded to
+ * follow "Earlier comments are missing because".
+ */
+export async function climb(chain, fetchPage, { maxPages, onProgress = () => {} }) {
+  let postBody = null;
+  let stopReason = null;
+  for (let pages = 0; pages < maxPages && !isComplete(chain); pages++) {
+    const path = nextPage(chain);
+    if (!path) { stopReason = 'Reddit gives no link to them'; break; }
+    let page;
+    try {
+      page = await fetchPage(path);
+    } catch (error) {
+      stopReason = `fetching them failed (${error && error.message ? error.message : error})`;
+      break;
+    }
+    // A continue-thread page may show the post without its text, so take it where it turns up.
+    if (!postBody && page.post && page.post.body) postBody = page.post.body;
+    const longer = extendChain(chain, page.comments);
+    if (longer.length === chain.length) { stopReason = "Reddit's page for them didn't include them"; break; }
+    chain = longer;
+    onProgress(chain);
+  }
+  return { chain, postBody, stopReason };
+}

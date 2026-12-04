@@ -1,91 +1,50 @@
-// Page export's service worker side: the right-click "Copy thread down to this
-// comment" item. It reads the chain from the page, fetches any ancestors the
-// page cut off ("Continue this thread" pages hide them), and copies the result
-// as Markdown.
+// Page export's service worker side: the right-click "Open thread down to this
+// comment" item. It has the page read the chain it can see, stashes that in
+// chrome.storage.session and opens the thread page, which shows it and fetches
+// the rest on request. No more climbing in the dark where nobody can see.
 
-import { FILES } from './popup.js';
-import { nextPage, extendChain, isComplete } from './chain.js';
-import { toChainMarkdown } from './format.js';
+import { inject, call } from './tab.js';
 
 const MENU_ID = 'giga-export-chain';
-// Each fetched page has held the whole chain so far, so one is the norm. The
-// limit only stops a runaway.
-const MAX_PAGES = 10;
 
 export function initExport() {
   chrome.runtime.onInstalled.addListener(() => {
     chrome.contextMenus.removeAll(() => {
       chrome.contextMenus.create({
         id: MENU_ID,
-        title: 'Copy thread down to this comment',
+        title: 'Open thread down to this comment',
         contexts: ['all'],
         documentUrlPatterns: ['https://*.reddit.com/r/*/comments/*'],
       });
     });
   });
   chrome.contextMenus.onClicked.addListener((info, tab) => {
-    if (info.menuItemId === MENU_ID && tab) copyChain(tab.id, info.frameId || 0);
+    if (info.menuItemId === MENU_ID && tab) openChain(tab, info.frameId || 0);
   });
 }
 
-async function copyChain(tabId, frameId) {
-  const target = { tabId, frameIds: [frameId] };
-  // Calls giga.export[name](...args) in the page and hands back its result.
-  const run = async (name, ...args) => {
-    const [frame] = await chrome.scripting.executeScript({
-      target,
-      args: [name, args],
-      func: async (name, args) => {
-        try {
-          return { ok: true, data: await giga.export[name](...args) };
-        } catch (error) {
-          return { ok: false, error: String(error && error.message ? error.message : error) };
-        }
-      },
-    });
-    const result = frame && frame.result;
-    if (!result) throw new Error('The page did not respond.');
-    if (!result.ok) throw new Error(result.error);
-    return result.data;
-  };
-
+async function openChain(tab, frameId) {
+  const target = { tabId: tab.id, frameIds: [frameId] };
   try {
-    await chrome.scripting.executeScript({ target, files: FILES });
+    await inject(target);
   } catch {
     return; // Not a page we can touch, so there's nowhere to report to either.
   }
 
   try {
-    let { url, post, chain } = await run('captureChain');
-    run('toast', 'Copying the thread…').catch(() => {});
-
-    let stopReason = null;
-    for (let pages = 0; !isComplete(chain); pages++) {
-      const path = nextPage(chain);
-      if (!path) { stopReason = 'the page gives no link to them'; break; }
-      if (pages === MAX_PAGES) { stopReason = `the limit of ${MAX_PAGES} page fetches was reached`; break; }
-      let page;
-      try {
-        page = await run('readThreadPage', path);
-      } catch (error) {
-        stopReason = `fetching them failed (${error.message})`;
-        break;
-      }
-      // A continue-thread page may show the post without its text.
-      if (!post.body && page.post && page.post.body) post = { ...post, body: page.post.body };
-      const longer = extendChain(chain, page.comments);
-      if (longer.length === chain.length) { stopReason = "Reddit's page for them didn't include them"; break; }
-      chain = longer;
-    }
-
-    const complete = isComplete(chain);
-    const text = toChainMarkdown({ url, capturedAt: new Date().toISOString(), post, chain, complete, stopReason });
-    await run('copyText', text);
-    const count = `${chain.length} comment${chain.length === 1 ? '' : 's'}`;
-    await run('toast', complete
-      ? `Copied the post and ${count}.`
-      : `Copied the post and ${count}, but earlier comments are missing: ${stopReason}.`);
+    const { url, post, chain } = await call(target, 'captureChain');
+    const job = crypto.randomUUID();
+    // tabId is the Reddit tab the thread page sends its fetches through, since
+    // that tab has Reddit's cookies and the content scripts that read pages.
+    await chrome.storage.session.set({
+      [`export.chain.${job}`]: { tabId: tab.id, url, post, chain, stopReason: null, autoLoaded: false },
+    });
+    await chrome.tabs.create({
+      url: chrome.runtime.getURL(`features/export/thread.html?job=${job}`),
+      index: tab.index + 1,
+      openerTabId: tab.id,
+    });
   } catch (error) {
-    await run('toast', `Copy failed: ${error.message}`).catch(() => {});
+    await call(target, 'toast', `Couldn't open the thread: ${error.message}`).catch(() => {});
   }
 }

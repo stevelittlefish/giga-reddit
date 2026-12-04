@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Giga Reddit thread</title>
+  <link rel="stylesheet" href="thread.css">
+</head>
+<body>
+  <header class="bar">
+    <button type="button" id="copy" disabled>Copy Markdown</button>
+    <span id="status">Starting…</span>
+  </header>
+  <article id="post"></article>
+  <section id="more" hidden>
+    <p id="more-text"></p>
+    <button type="button" id="more-button">Load more</button>
+  </section>
+  <ol id="chain"></ol>
+  <script type="module" src="thread.js"></script>
+</body>
+</html>

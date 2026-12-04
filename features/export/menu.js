@@ -1,4 +1,4 @@
-// Remembers what was last right-clicked, so the "Copy thread down to this
+// Remembers what was last right-clicked, so the "Open thread down to this
 // comment" menu item knows which comment was meant. Chrome's menu click doesn't
 // say. Loaded on every Reddit page by the manifest; it watches and nothing else.
 

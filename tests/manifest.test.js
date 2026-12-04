@@ -43,9 +43,9 @@ test('nothing in the manifest points into references/', () => {
   }
 });
 
-test('every file page export injects exists', async () => {
-  const { FILES } = await import('../features/export/popup.js');
-  for (const file of FILES) {
+test('every file page export injects exists, and so does its thread page', async () => {
+  const { FILES } = await import('../features/export/tab.js');
+  for (const file of [...FILES, 'features/export/thread.html', 'features/export/thread.js', 'features/export/thread.css']) {
     assert.ok(existsSync(join(root, file)), `missing: ${file}`);
   }
 });

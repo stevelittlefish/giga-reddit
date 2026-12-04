@@ -2,14 +2,8 @@
 // then copy or save it as Markdown or JSON.
 
 import { toMarkdown, toJson, exportFilename } from './format.js';
+import { inject, call } from './tab.js';
 
-// Content script files, in load order. Paths are from the extension root.
-export const FILES = [
-  'shared/selectors.js',
-  'shared/expand.js',
-  'features/export/selectors.js',
-  'features/export/content.js',
-];
 const THREAD_URL = /^https:\/\/(www\.)?reddit\.com\/r\/[^/]+\/comments\//;
 const DEFAULT_MAX_CLICKS = 25;
 const STORAGE_KEY = 'export.maxClicks';
@@ -77,23 +71,8 @@ export async function initExport(section) {
 }
 
 async function capture(tabId, maxClicks) {
-  await chrome.scripting.executeScript({ target: { tabId }, files: FILES });
-  const [frame] = await chrome.scripting.executeScript({
-    target: { tabId },
-    args: [maxClicks],
-    // Runs in the page's content script world, where the files above defined giga.
-    func: async maxClicks => {
-      try {
-        return { ok: true, data: await giga.export.capture({ maxClicks }) };
-      } catch (error) {
-        return { ok: false, error: String(error && error.message ? error.message : error) };
-      }
-    },
-  });
-  const result = frame && frame.result;
-  if (!result) throw new Error('The page did not respond.');
-  if (!result.ok) throw new Error(result.error);
-  return result.data;
+  await inject({ tabId });
+  return call({ tabId }, 'capture', { maxClicks });
 }
 
 function save(text, filename, type) {
