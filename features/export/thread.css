@@ -102,3 +102,9 @@ h1 {
 }
 
 #chain li.chosen { border-left-color: var(--accent); }
+
+/* The [N] that Markdown headings carry, so references to it can be found here. */
+.number {
+  color: var(--accent);
+  font-weight: 700;
+}

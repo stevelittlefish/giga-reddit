@@ -126,23 +126,27 @@ function render() {
   }
 
   const list = $('chain');
-  list.replaceChildren(...[...chain].reverse().map((comment, i, all) => commentItem(comment, i === all.length - 1)));
+  // Numbered top first, the same as toChainMarkdown, so [13] here is [13] in the copy.
+  list.replaceChildren(...[...chain].reverse().map((comment, i, all) => commentItem(comment, i + 1, i === all.length - 1)));
 
   if (loading) setStatus(`Loading… ${count(chain)}`);
   else if (complete) setStatus(`Complete: the post and ${count(chain)}.`, 'done');
   else setStatus(`${count(chain)} loaded. Earlier comments are missing.`, job.stopReason ? 'failed' : '');
 }
 
-function commentItem(comment, chosen) {
+function commentItem(comment, number, chosen) {
   const li = document.createElement('li');
   if (chosen) li.className = 'chosen';
   const meta = document.createElement('div');
   meta.className = 'meta';
+  const label = document.createElement('span');
+  label.className = 'number';
+  label.textContent = `[${number}]`;
   const author = document.createElement('a');
   author.href = absoluteUrl(comment.permalink) || '#';
   author.target = '_blank';
   author.textContent = comment.author ? userName(comment.author) : 'unknown';
-  meta.append(author, ' ' + [
+  meta.append(label, ' ', author, ' ' + [
     comment.author && comment.author === job.post.author ? 'OP' : null,
     comment.score !== null ? `${comment.score} ${Math.abs(comment.score) === 1 ? 'point' : 'points'}` : null,
     date(comment.created),
