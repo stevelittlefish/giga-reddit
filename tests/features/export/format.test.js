@@ -185,7 +185,7 @@ test('feed Markdown lists every post with its numbers and blurb', () => {
     ],
   });
   assert.match(md, /^# r\/synthtest\n/);
-  assert.match(md, /- Posts: 2 /);
+  assert.match(md, /- Posts: 2\n/);
   assert.match(md, /## 1\. My synth hums\n\n- Author: u\/knob_twiddler\n/);
   assert.match(md, /- Score: 62 \(86% upvoted, about 74 up \/ 12 down\)/);
   assert.match(md, /- Comments: 17/);
@@ -224,4 +224,9 @@ test('a feed blurb wrapped in a link to its own post is unwrapped, keeping parag
   assert.equal(bodyToMarkdown(unwrapLinks(wrapped, permalink)), 'First [r/other](https://www.reddit.com/r/other/)\n\nSecond');
   const md = toFeedMarkdown({ url: 'https://www.reddit.com/r/synthtest/', capturedAt: '2026-12-09T14:30:00.000Z', posts: [feedPost({ body: wrapped })] });
   assert.match(md, /\n\nFirst \[r\/other\]\(https:\/\/www\.reddit\.com\/r\/other\/\)\n\nSecond\n/);
+});
+
+test('feed Markdown says how many posts were asked for', () => {
+  const md = toFeedMarkdown({ url: 'https://www.reddit.com/r/synthtest/', capturedAt: '2026-12-09T14:30:00.000Z', wanted: 100, posts: [feedPost()] });
+  assert.match(md, /- Posts: 1 \(asked for 100\)\n/);
 });

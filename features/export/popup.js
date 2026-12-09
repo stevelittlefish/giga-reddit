@@ -9,6 +9,10 @@ const THREAD_URL = /^https:\/\/(www\.)?reddit\.com\/r\/[^/]+\/comments\//;
 const FEED_URL = /^https:\/\/(www\.)?reddit\.com\/r\/[^/?#]+\/?((hot|new|top|rising|controversial|best)\/?)?([?#]|$)/;
 const DEFAULT_MAX_CLICKS = 25;
 const STORAGE_KEY = 'export.maxClicks';
+const DEFAULT_FEED_POSTS = 100;
+// Our own safety cap, not a Reddit limit: each batch of posts is a request.
+const MAX_FEED_POSTS = 500;
+const FEED_POSTS_KEY = 'export.feedPosts';
 
 export async function initExport(section) {
   const status = section.querySelector('[data-status]');
@@ -77,13 +81,34 @@ export async function initExport(section) {
   }
 }
 
-// On a subreddit feed: read the posts already loaded. Nothing to expand, so
-// the click limit is hidden. A fresh read per click, since the master may
+// On a subreddit feed: export the first N posts, scrolling the page to load
+// more if it hasn't got that many. Nothing to expand, so the click limit makes
+// way for the post count. A fresh capture per click, since the master may
 // scroll more in between.
-function initFeed(tab, section, status, buttons) {
+async function initFeed(tab, section, status, buttons) {
   section.querySelector('h2').textContent = 'Export subreddit feed';
   section.querySelector('[data-max-clicks]').closest('label').style.display = 'none';
-  status.textContent = 'Scroll the page to load as many posts as you want, then export.';
+  section.querySelector('[data-feed-setting]').style.display = '';
+  const wantedInput = section.querySelector('[data-feed-posts]');
+  const stored = await chrome.storage.local.get(FEED_POSTS_KEY);
+  wantedInput.value = stored[FEED_POSTS_KEY] ?? DEFAULT_FEED_POSTS;
+  wantedInput.addEventListener('change', () => {
+    const value = Math.min(MAX_FEED_POSTS, Math.max(1, Math.floor(Number(wantedInput.value) || DEFAULT_FEED_POSTS)));
+    wantedInput.value = value;
+    chrome.storage.local.set({ [FEED_POSTS_KEY]: value });
+  });
+
+  // Without the watcher from page load, posts Reddit already dropped are gone.
+  const watchedFromLoad = await hasFeedWatch(tab.id);
+  const reloadHint = watchedFromLoad ? '' : ' Reload the page first to include posts you already scrolled past.';
+  status.textContent = 'Exports the first posts of the feed, scrolling to load more if needed. Keep this popup open while it works.' + reloadHint;
+
+  chrome.runtime.onMessage.addListener(message => {
+    if (message.type !== 'giga-export-progress') return;
+    status.textContent = message.stage === 'scrolling'
+      ? `Loading posts: ${message.count} of ${message.wanted}…`
+      : 'Reading the feed…';
+  });
 
   for (const button of buttons) {
     button.addEventListener('click', async () => {
@@ -91,7 +116,7 @@ function initFeed(tab, section, status, buttons) {
       status.textContent = 'Reading the feed…';
       try {
         await inject({ tabId: tab.id });
-        const data = await call({ tabId: tab.id }, 'captureFeed');
+        const data = await call({ tabId: tab.id }, 'captureFeed', { wanted: Number(wantedInput.value) });
         const [format, action] = button.dataset.action.split('-');
         const text = format === 'md' ? toFeedMarkdown(data) : toFeedJson(data);
         if (action === 'copy') {
@@ -99,8 +124,7 @@ function initFeed(tab, section, status, buttons) {
         } else {
           await save(text, feedFilename(data, format), format === 'md' ? 'text/markdown' : 'application/json');
         }
-        status.textContent = `${action === 'copy' ? 'Copied' : 'Saved'} ${data.posts.length} posts.`
-          + (data.watched ? '' : ' Reload the page to catch posts Reddit drops as you scroll.');
+        status.textContent = feedSummary(data, action === 'copy' ? 'Copied' : 'Saved') + reloadHint;
       } catch (error) {
         status.textContent = `Export failed: ${error.message || error}`;
       } finally {
@@ -108,6 +132,28 @@ function initFeed(tab, section, status, buttons) {
       }
     });
   }
+}
+
+async function hasFeedWatch(tabId) {
+  try {
+    const [frame] = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: () => Boolean(globalThis.giga && globalThis.giga.export && globalThis.giga.export.feedWatch),
+    });
+    return Boolean(frame && frame.result);
+  } catch {
+    return false;
+  }
+}
+
+function feedSummary(data, verb) {
+  let message = `${verb} ${data.posts.length} posts.`;
+  if (data.posts.length < data.wanted && data.ended) message += ' No more posts would load.';
+  const first = data.posts[0];
+  // Ads and other non-posts take feedindex numbers too, and Shields removes
+  // those, so the top post isn't always 0. The 5 is our own guess at slack.
+  if (first && first.feedIndex > 5) message += ' The page didn\'t start at the top of the feed, so the newest posts are missing; open the subreddit in a new tab to start from the top.';
+  return message;
 }
 
 async function capture(tabId, maxClicks) {

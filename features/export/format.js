@@ -326,7 +326,7 @@ export function toFeedMarkdown(capture) {
   const subreddit = feedSubreddit(capture.url);
   const lines = [`# ${subreddit ? `r/${subreddit}` : 'Reddit feed'}`, ''];
   lines.push(`- Feed: ${capture.url}`);
-  lines.push(`- Posts: ${capture.posts.length} (the ones loaded in the page)`);
+  lines.push(`- Posts: ${capture.posts.length}${capture.wanted ? ` (asked for ${capture.wanted})` : ''}`);
   lines.push(`- Captured: ${capture.capturedAt}`);
   lines.push('', 'Posts are in the order the page showed them. Scores are as Reddit displays them. Up and down counts are estimates worked out from the score and the upvote ratio, which Reddit fuzzes, so treat them as rough.');
 

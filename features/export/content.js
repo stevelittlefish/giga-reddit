@@ -33,30 +33,56 @@ giga.export.capture = async function ({ maxClicks = 25 } = {}) {
   };
 };
 
-// Every post the subreddit feed has shown since the page loaded, in feed
-// order. No scrolling and no clicking: whatever the master scrolled past is
-// what gets read. Reddit removes old posts from long feeds, so the ones
-// feed-watch.js kept are merged with the ones still on the page. Posts inside
-// another post (a crosspost's original, if Reddit nests one) are skipped so
-// nothing is counted twice.
-giga.export.captureFeed = function () {
+// The first `wanted` posts of a subreddit feed, in feed order, scrolling the
+// page to load more when it doesn't have enough yet. Reddit removes old posts
+// from long feeds, so the ones feed-watch.js kept are merged with the ones
+// still on the page. Posts inside another post (a crosspost's original, if
+// Reddit nests one) are skipped so nothing is counted twice.
+//
+// Scrolling waits for each batch to arrive before asking for the next, and
+// gives up when nothing new turns up within waitMs: the end of the subreddit,
+// or Reddit not feeling like it.
+giga.export.captureFeed = async function ({ wanted = 100, waitMs = 6000, pauseMs = 500 } = {}) {
   const shared = giga.shared.selectors;
-  const watch = giga.export.feedWatch;
-  const kept = watch && watch.path === location.pathname ? watch.removed : new Map();
-  const posts = new Map(kept);
-  for (const post of document.querySelectorAll(shared.post)) {
-    if (post.parentElement && post.parentElement.closest(shared.post)) continue;
+  const report = message => chrome.runtime.sendMessage({ type: 'giga-export-progress', ...message }).catch(() => {});
+  const kept = () => {
+    const watch = giga.export.feedWatch;
+    return watch && watch.path === location.pathname ? watch.removed : new Map();
+  };
+  const onPage = () => [...document.querySelectorAll(shared.post)]
+    .filter(post => !(post.parentElement && post.parentElement.closest(shared.post)));
+  const count = () => new Set([...kept().keys(), ...onPage().map(post => post.id)]).size;
+
+  let ended = false;
+  while (count() < wanted) {
+    const before = count();
+    report({ stage: 'scrolling', count: before, wanted });
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    if (!await giga.shared.waitFor(() => count() > before, waitMs)) {
+      ended = true;
+      break;
+    }
+    // A breather between batches, so Reddit doesn't take us for a bot. Which we are.
+    await new Promise(resolve => setTimeout(resolve, pauseMs));
+  }
+  report({ stage: 'reading' });
+
+  const posts = new Map(kept());
+  for (const post of onPage()) {
     const data = giga.export.readPost(post);
     posts.set(data.id || `unknown-${posts.size}`, data);
   }
   if (!posts.size) throw new Error('No posts found on this page. Wait for the feed to load, then try again.');
   // Feed order is feedindex. Anything without one goes last, in the order found.
   const order = post => (post.feedIndex === null ? Infinity : post.feedIndex);
+  const sorted = [...posts.values()].sort((a, b) => order(a) - order(b));
   return {
     url: location.href,
     capturedAt: new Date().toISOString(),
-    watched: Boolean(watch),
-    posts: [...posts.values()].sort((a, b) => order(a) - order(b)),
+    wanted,
+    ended,
+    available: sorted.length,
+    posts: sorted.slice(0, wanted),
   };
 };
 

@@ -9,6 +9,7 @@ export const FILES = [
   'shared/expand.js',
   'features/export/selectors.js',
   'features/export/content.js',
+  'features/export/feed-watch.js',
 ];
 
 /** Injects the content scripts. Safe to repeat: they tolerate running twice. */
