@@ -291,6 +291,27 @@ export function toJson(capture) {
   }, null, 2) + '\n';
 }
 
+/**
+ * Replaces links to href with their contents. In a feed, Reddit wraps a
+ * post's whole text body in one link to the post itself (checked on live
+ * Reddit, 2026-12-09), which would turn the blurb into one giant Markdown link
+ * and flatten its paragraphs.
+ */
+export function unwrapLinks(tree, href) {
+  if (!tree || typeof tree === 'string') return tree;
+  const target = absoluteUrl(href);
+  const children = tree.children.flatMap(child =>
+    typeof child !== 'string' && child.tag === 'a' && target && absoluteUrl(child.href) === target
+      ? unwrapLinks(child, href).children
+      : [unwrapLinks(child, href)]);
+  return { ...tree, children };
+}
+
+// A feed post's body as Markdown, without the link-to-itself wrapper.
+function feedBody(post) {
+  return bodyToMarkdown(unwrapLinks(post.body, post.permalink));
+}
+
 /** The subreddit a feed URL belongs to, such as "linuxaudio", or null. */
 export function feedSubreddit(url) {
   const match = /^\/r\/([^/]+)/.exec(new URL(url).pathname);
@@ -325,7 +346,7 @@ export function toFeedMarkdown(capture) {
     for (const [label, value] of meta) {
       if (value !== null && value !== undefined && value !== '') lines.push(`- ${label}: ${value}`);
     }
-    const body = bodyToMarkdown(post.body);
+    const body = feedBody(post);
     if (body) lines.push('', body);
   });
   return lines.join('\n') + '\n';
@@ -344,7 +365,7 @@ export function toFeedJson(capture) {
         permalink: absoluteUrl(post.permalink),
         estimatedUps: votes ? votes.ups : null,
         estimatedDowns: votes ? votes.downs : null,
-        body: bodyToMarkdown(post.body),
+        body: feedBody(post),
       };
     }),
   }, null, 2) + '\n';

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   absoluteUrl, bodyToMarkdown, numberComments, toMarkdown, toChainMarkdown, toJson, exportFilename,
-  estimateVotes, toFeedMarkdown, toFeedJson, feedSubreddit, feedFilename,
+  estimateVotes, unwrapLinks, toFeedMarkdown, toFeedJson, feedSubreddit, feedFilename,
 } from '../../../features/export/format.js';
 
 const el = (tag, children = [], extra = {}) => ({ tag, children, ...extra });
@@ -213,4 +213,15 @@ test('feed file names say which subreddit and when', () => {
   assert.equal(feedSubreddit('https://www.reddit.com/r/synthtest/top/?t=week'), 'synthtest');
   assert.equal(feedFilename({ url: 'https://www.reddit.com/r/synthtest/', capturedAt: '2026-12-09T14:30:12.000Z' }, 'md'),
     'synthtest_feed_2026-12-09-1430.md');
+});
+
+test('a feed blurb wrapped in a link to its own post is unwrapped, keeping paragraphs and other links', () => {
+  const permalink = '/r/synthtest/comments/feed1/my_synth_hums/';
+  const wrapped = body(el('a', [
+    el('p', ['First ', el('a', ['r/other'], { href: '/r/other/' })]),
+    el('p', ['Second']),
+  ], { href: 'https://www.reddit.com' + permalink }));
+  assert.equal(bodyToMarkdown(unwrapLinks(wrapped, permalink)), 'First [r/other](https://www.reddit.com/r/other/)\n\nSecond');
+  const md = toFeedMarkdown({ url: 'https://www.reddit.com/r/synthtest/', capturedAt: '2026-12-09T14:30:00.000Z', posts: [feedPost({ body: wrapped })] });
+  assert.match(md, /\n\nFirst \[r\/other\]\(https:\/\/www\.reddit\.com\/r\/other\/\)\n\nSecond\n/);
 });
