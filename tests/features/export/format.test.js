@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   absoluteUrl, bodyToMarkdown, numberComments, toMarkdown, toChainMarkdown, toJson, exportFilename,
+  estimateVotes, toFeedMarkdown, toFeedJson, feedSubreddit, feedFilename,
 } from '../../../features/export/format.js';
 
 const el = (tag, children = [], extra = {}) => ({ tag, children, ...extra });
@@ -103,7 +104,7 @@ const capture = {
 test('markdown export has the post, metadata, note and numbered comments', () => {
   const md = toMarkdown(capture);
   assert.match(md, /^# A Title: With Ünicode!\n/);
-  assert.match(md, /- Score: 31 \(64% upvoted\)/);
+  assert.match(md, /- Score: 31 \(64% upvoted, about 70 up \/ 39 down\)/);
   assert.match(md, /- Flair: Rant/);
   assert.match(md, /- Comments: 54 on Reddit, 4 captured/);
   assert.match(md, /- URL: https:\/\/www\.reddit\.com\/r\/test\/comments\/abc123\/a_title\//);
@@ -148,4 +149,68 @@ test('json export is valid, ordered and marks OP', () => {
 test('file names are readable and unique per post', () => {
   assert.equal(exportFilename(capture.post, 'md'), 'test_abc123_a-title-with-unicode.md');
   assert.equal(exportFilename({ ...capture.post, title: 'x'.repeat(80) }, 'json'), `test_abc123_${'x'.repeat(50)}.json`);
+});
+
+// Feed export. Posts are made-up, shaped like readPost's output on a live
+// subreddit feed (checked 2026-12-09).
+const feedPost = (overrides = {}) => ({
+  id: 't3_feed1', title: 'My synth hums', author: 'knob_twiddler', subreddit: 'synthtest',
+  permalink: '/r/synthtest/comments/feed1/my_synth_hums/',
+  link: 'https://www.reddit.com/r/synthtest/comments/feed1/my_synth_hums/',
+  postType: 'text', created: '2026-12-08T20:52:46.160000+0000',
+  score: 62, upvoteRatio: 0.8604651162790697, commentCount: 17, flair: null,
+  body: body(el('p', ['Ground loop, probably.'])),
+  ...overrides,
+});
+
+test('vote estimates come from score and ratio, and give up when they cannot', () => {
+  assert.deepEqual(estimateVotes(62, 0.8604651162790697), { ups: 74, downs: 12 });
+  assert.deepEqual(estimateVotes(2, 1), { ups: 2, downs: 0 });
+  assert.equal(estimateVotes(0, 0.46), null);
+  assert.equal(estimateVotes(3, 0.51), null);
+  assert.equal(estimateVotes(5, null), null);
+  assert.equal(estimateVotes(null, 0.9), null);
+});
+
+test('feed Markdown lists every post with its numbers and blurb', () => {
+  const md = toFeedMarkdown({
+    url: 'https://www.reddit.com/r/synthtest/',
+    capturedAt: '2026-12-09T14:30:00.000Z',
+    posts: [
+      feedPost(),
+      feedPost({
+        id: 't3_feed2', title: 'Pedalboard pics', author: 'pi_pedal', postType: 'gallery', score: 0, upvoteRatio: 0.46,
+        commentCount: 1, permalink: '/r/synthtest/comments/feed2/pedalboard/', link: 'https://www.reddit.com/gallery/feed2', body: null,
+      }),
+    ],
+  });
+  assert.match(md, /^# r\/synthtest\n/);
+  assert.match(md, /- Posts: 2 /);
+  assert.match(md, /## 1\. My synth hums\n\n- Author: u\/knob_twiddler\n/);
+  assert.match(md, /- Score: 62 \(86% upvoted, about 74 up \/ 12 down\)/);
+  assert.match(md, /- Comments: 17/);
+  assert.match(md, /Ground loop, probably\./);
+  assert.doesNotMatch(md, /- Subreddit:/);
+  assert.match(md, /## 2\. Pedalboard pics/);
+  assert.match(md, /- Score: 0 \(46% upvoted\)\n/);
+  assert.match(md, /- Link: https:\/\/www\.reddit\.com\/gallery\/feed2/);
+  // A text post's link is its own page, so it isn't repeated.
+  assert.equal(md.match(/- Link:/g).length, 1);
+});
+
+test('feed JSON carries estimates and Markdown bodies', () => {
+  const data = JSON.parse(toFeedJson({
+    url: 'https://www.reddit.com/r/synthtest/new/', capturedAt: '2026-12-09T14:30:00.000Z', posts: [feedPost()],
+  }));
+  assert.equal(data.subreddit, 'synthtest');
+  assert.equal(data.posts[0].estimatedUps, 74);
+  assert.equal(data.posts[0].estimatedDowns, 12);
+  assert.equal(data.posts[0].body, 'Ground loop, probably.');
+  assert.equal(data.posts[0].permalink, 'https://www.reddit.com/r/synthtest/comments/feed1/my_synth_hums/');
+});
+
+test('feed file names say which subreddit and when', () => {
+  assert.equal(feedSubreddit('https://www.reddit.com/r/synthtest/top/?t=week'), 'synthtest');
+  assert.equal(feedFilename({ url: 'https://www.reddit.com/r/synthtest/', capturedAt: '2026-12-09T14:30:12.000Z' }, 'md'),
+    'synthtest_feed_2026-12-09-1430.md');
 });

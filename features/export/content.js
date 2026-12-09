@@ -33,6 +33,22 @@ giga.export.capture = async function ({ maxClicks = 25 } = {}) {
   };
 };
 
+// Every post a subreddit feed has loaded, in page order. No scrolling and no
+// clicking: whatever the master scrolled into the page is what gets read.
+// Posts inside another post (a crosspost's original, if Reddit nests one) are
+// skipped so nothing is counted twice.
+giga.export.captureFeed = function () {
+  const shared = giga.shared.selectors;
+  const posts = [...document.querySelectorAll(shared.post)]
+    .filter(post => !(post.parentElement && post.parentElement.closest(shared.post)));
+  if (!posts.length) throw new Error('No posts found on this page. Wait for the feed to load, then try again.');
+  return {
+    url: location.href,
+    capturedAt: new Date().toISOString(),
+    posts: posts.map(giga.export.readPost),
+  };
+};
+
 // The reply chain above the comment that was last right-clicked (menu.js
 // remembers it), leaf first, as far up as this page shows it. Each comment
 // gets parentPermalink, so the rest can be fetched if the page cut it off.

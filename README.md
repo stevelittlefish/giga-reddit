@@ -20,6 +20,8 @@ Saved logins never leave your browser. As with any site you stay logged into, so
 
 Export a comment thread (the post and its comments) as Markdown to paste into an LLM chat, or as JSON. Copy it to the clipboard or save it as a file. It expands hidden replies first, up to a limit you can set, so very large threads may not be captured in full.
 
+On a subreddit's own page (any sort, such as New or Top), the same buttons export the feed instead: every post loaded in the page, in order, with its title, author, time, score, upvote ratio, estimated up and down votes, comment count, flair, link and text. Nothing is scrolled for you, so scroll down first to load as many posts as you want. Reddit only shows the score and the upvote ratio, so the up and down counts are estimates, and they're left out when the numbers can't support one (a score of 0, or a ratio close to 50%).
+
 To copy just one conversation, right-click a comment and choose **Open thread down to this comment**. A new tab shows the post and the line of replies leading to that comment, top first. Comments that Reddit hides behind "Continue this thread" pages are fetched a batch at a time: the first batch loads by itself, and if the chain still doesn't reach the post, click **Load more** to fetch the next batch. If loading stops, the tab says why. Each comment shows the number it has in the copied Markdown, such as [3], so you can find the comments an LLM refers to; loading earlier comments renumbers them. Click **Copy Markdown** to copy what's there; if the chain is incomplete, the copy says so.
 
 ### Media downloader

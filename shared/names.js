@@ -13,3 +13,9 @@ export function threadName(post) {
   const id = (post.id || '').replace(/^t3_/, '');
   return [post.subreddit, id, slug].filter(Boolean).join('_');
 }
+
+/** A name for a saved subreddit feed: subreddit_feed_2026-12-09-1430 (UTC). */
+export function feedName(subreddit, capturedAt) {
+  const stamp = (capturedAt || '').slice(0, 16).replace('T', '-').replace(':', '');
+  return [subreddit || 'reddit', 'feed', stamp].filter(Boolean).join('_');
+}

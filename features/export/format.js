@@ -2,7 +2,7 @@
 // node --test can poke at it. Bodies arrive as the plain trees content.js
 // builds: strings for text, { tag, children, href?, src?, alt? } for elements.
 
-import { threadName } from '../../shared/names.js';
+import { threadName, feedName } from '../../shared/names.js';
 
 const REDDIT = 'https://www.reddit.com';
 
@@ -163,6 +163,31 @@ function percent(ratio) {
   return Math.round(ratio * 100) + '%';
 }
 
+/**
+ * Estimates up and down votes from the score (ups minus downs) and the upvote
+ * ratio (ups over all votes), which is all Reddit shows. Returns null when the
+ * numbers can't support a guess: a missing value, a score of 0 (the formula
+ * gives 0 ups whatever really happened), or a ratio within 0.05 of 50%, where
+ * a rounding wobble in the ratio swings the answer wildly. The 0.05 is our own
+ * arbitrary cut-off, not anything Reddit documents.
+ */
+export function estimateVotes(score, ratio) {
+  if (score === null || score === undefined || ratio === null || ratio === undefined || score === 0) return null;
+  if (Math.abs(2 * ratio - 1) < 0.05) return null;
+  const ups = Math.round(score * ratio / (2 * ratio - 1));
+  const downs = ups - score;
+  if (!Number.isFinite(ups) || ups < 0 || downs < 0) return null;
+  return { ups, downs };
+}
+
+// "62 (86% upvoted, about 74 up / 12 down)", or as much of it as is known.
+function scoreText(score, ratio) {
+  if (score === null || score === undefined) return null;
+  if (ratio === null || ratio === undefined) return String(score);
+  const votes = estimateVotes(score, ratio);
+  return `${score} (${percent(ratio)} upvoted${votes ? `, about ${votes.ups} up / ${votes.downs} down` : ''})`;
+}
+
 function expansionNote(expansion) {
   if (!expansion || !expansion.remaining) return null;
   const reason = expansion.limitReached ? `the click limit (${expansion.clicks}) was reached` : 'they could not be loaded';
@@ -220,7 +245,7 @@ function postSection(capture, comments, extra = []) {
     ['Subreddit', post.subreddit && `r/${post.subreddit}`],
     ['Author', post.author && userName(post.author)],
     ['Posted', post.created],
-    ['Score', post.score !== null ? `${post.score}${post.upvoteRatio !== null ? ` (${percent(post.upvoteRatio)} upvoted)` : ''}` : null],
+    ['Score', scoreText(post.score, post.upvoteRatio)],
     ['Flair', post.flair],
     ['Comments', comments],
     ['URL', absoluteUrl(post.permalink) || capture.url],
@@ -264,6 +289,70 @@ export function toJson(capture) {
       body: bodyToMarkdown(comment.body),
     })),
   }, null, 2) + '\n';
+}
+
+/** The subreddit a feed URL belongs to, such as "linuxaudio", or null. */
+export function feedSubreddit(url) {
+  const match = /^\/r\/([^/]+)/.exec(new URL(url).pathname);
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
+/**
+ * A subreddit feed as Markdown: every post the page had loaded, in page order.
+ * capture is { url, capturedAt, posts }, with posts as content.js reads them.
+ */
+export function toFeedMarkdown(capture) {
+  const subreddit = feedSubreddit(capture.url);
+  const lines = [`# ${subreddit ? `r/${subreddit}` : 'Reddit feed'}`, ''];
+  lines.push(`- Feed: ${capture.url}`);
+  lines.push(`- Posts: ${capture.posts.length} (the ones loaded in the page)`);
+  lines.push(`- Captured: ${capture.capturedAt}`);
+  lines.push('', 'Posts are in the order the page showed them. Scores are as Reddit displays them. Up and down counts are estimates worked out from the score and the upvote ratio, which Reddit fuzzes, so treat them as rough.');
+
+  capture.posts.forEach((post, i) => {
+    lines.push('', '---', '', `## ${i + 1}. ${post.title || '(untitled)'}`, '');
+    const meta = [
+      ['Subreddit', post.subreddit && post.subreddit !== subreddit ? `r/${post.subreddit}` : null],
+      ['Author', post.author && userName(post.author)],
+      ['Posted', post.created],
+      ['Score', scoreText(post.score, post.upvoteRatio)],
+      ['Comments', post.commentCount],
+      ['Type', post.postType],
+      ['Flair', post.flair],
+      ['URL', absoluteUrl(post.permalink)],
+      ['Link', post.link && absoluteUrl(post.link) !== absoluteUrl(post.permalink) ? post.link : null],
+    ];
+    for (const [label, value] of meta) {
+      if (value !== null && value !== undefined && value !== '') lines.push(`- ${label}: ${value}`);
+    }
+    const body = bodyToMarkdown(post.body);
+    if (body) lines.push('', body);
+  });
+  return lines.join('\n') + '\n';
+}
+
+/** A subreddit feed as JSON, with bodies as Markdown and estimated votes added. */
+export function toFeedJson(capture) {
+  return JSON.stringify({
+    url: capture.url,
+    subreddit: feedSubreddit(capture.url),
+    capturedAt: capture.capturedAt,
+    posts: capture.posts.map(post => {
+      const votes = estimateVotes(post.score, post.upvoteRatio);
+      return {
+        ...post,
+        permalink: absoluteUrl(post.permalink),
+        estimatedUps: votes ? votes.ups : null,
+        estimatedDowns: votes ? votes.downs : null,
+        body: bodyToMarkdown(post.body),
+      };
+    }),
+  }, null, 2) + '\n';
+}
+
+/** A file name for a feed export: subreddit_feed_2026-12-09-1430.ext */
+export function feedFilename(capture, extension) {
+  return feedName(feedSubreddit(capture.url), capture.capturedAt) + '.' + extension;
 }
 
 /** A readable, unique file name: subreddit_postid_short-title.ext */

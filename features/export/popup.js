@@ -1,10 +1,12 @@
-// Page export's part of the popup: capture the thread in the current tab,
-// then copy or save it as Markdown or JSON.
+// Page export's part of the popup: capture the thread, or the subreddit feed,
+// in the current tab, then copy or save it as Markdown or JSON.
 
-import { toMarkdown, toJson, exportFilename } from './format.js';
+import { toMarkdown, toJson, exportFilename, toFeedMarkdown, toFeedJson, feedFilename } from './format.js';
 import { inject, call } from './tab.js';
 
 const THREAD_URL = /^https:\/\/(www\.)?reddit\.com\/r\/[^/]+\/comments\//;
+// A subreddit's own feed, in any sort: /r/name/, /r/name/new/, /r/name/top/?t=week.
+const FEED_URL = /^https:\/\/(www\.)?reddit\.com\/r\/[^/?#]+\/?((hot|new|top|rising|controversial|best)\/?)?([?#]|$)/;
 const DEFAULT_MAX_CLICKS = 25;
 const STORAGE_KEY = 'export.maxClicks';
 
@@ -22,8 +24,13 @@ export async function initExport(section) {
     chrome.storage.local.set({ [STORAGE_KEY]: value });
   });
 
-  if (!tab || !THREAD_URL.test(tab.url || '')) {
-    status.textContent = 'Open a Reddit comment thread to export it.';
+  const url = (tab && tab.url) || '';
+  if (FEED_URL.test(url)) {
+    initFeed(tab, section, status, buttons);
+    return;
+  }
+  if (!THREAD_URL.test(url)) {
+    status.textContent = 'Open a Reddit comment thread or subreddit to export it.';
     buttons.forEach(button => (button.disabled = true));
     return;
   }
@@ -61,6 +68,38 @@ export async function initExport(section) {
           await save(text, exportFilename(data.post, format), format === 'md' ? 'text/markdown' : 'application/json');
         }
         status.textContent = summary(data, action === 'copy' ? 'Copied' : 'Saved');
+      } catch (error) {
+        status.textContent = `Export failed: ${error.message || error}`;
+      } finally {
+        buttons.forEach(b => (b.disabled = false));
+      }
+    });
+  }
+}
+
+// On a subreddit feed: read the posts already loaded. Nothing to expand, so
+// the click limit is hidden. A fresh read per click, since the master may
+// scroll more in between.
+function initFeed(tab, section, status, buttons) {
+  section.querySelector('h2').textContent = 'Export subreddit feed';
+  section.querySelector('[data-max-clicks]').closest('label').style.display = 'none';
+  status.textContent = 'Scroll the page to load as many posts as you want, then export.';
+
+  for (const button of buttons) {
+    button.addEventListener('click', async () => {
+      buttons.forEach(b => (b.disabled = true));
+      status.textContent = 'Reading the feed…';
+      try {
+        await inject({ tabId: tab.id });
+        const data = await call({ tabId: tab.id }, 'captureFeed');
+        const [format, action] = button.dataset.action.split('-');
+        const text = format === 'md' ? toFeedMarkdown(data) : toFeedJson(data);
+        if (action === 'copy') {
+          await navigator.clipboard.writeText(text);
+        } else {
+          await save(text, feedFilename(data, format), format === 'md' ? 'text/markdown' : 'application/json');
+        }
+        status.textContent = `${action === 'copy' ? 'Copied' : 'Saved'} ${data.posts.length} posts.`;
       } catch (error) {
         status.textContent = `Export failed: ${error.message || error}`;
       } finally {
