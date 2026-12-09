@@ -249,7 +249,7 @@ function postSection(capture, comments, extra = []) {
     ['Flair', post.flair],
     ['Comments', comments],
     ['URL', absoluteUrl(post.permalink) || capture.url],
-    ['Link', post.link && absoluteUrl(post.link) !== absoluteUrl(post.permalink) ? post.link : null],
+    ['Link', post.link && absoluteUrl(post.link) !== absoluteUrl(post.permalink) ? absoluteUrl(post.link) : null],
     ...extra,
     ['Captured', capture.capturedAt],
   ];
@@ -341,7 +341,7 @@ export function toFeedMarkdown(capture) {
       ['Type', post.postType],
       ['Flair', post.flair],
       ['URL', absoluteUrl(post.permalink)],
-      ['Link', post.link && absoluteUrl(post.link) !== absoluteUrl(post.permalink) ? post.link : null],
+      ['Link', post.link && absoluteUrl(post.link) !== absoluteUrl(post.permalink) ? absoluteUrl(post.link) : null],
     ];
     for (const [label, value] of meta) {
       if (value !== null && value !== undefined && value !== '') lines.push(`- ${label}: ${value}`);

@@ -230,3 +230,11 @@ test('feed Markdown says how many posts were asked for', () => {
   const md = toFeedMarkdown({ url: 'https://www.reddit.com/r/synthtest/', capturedAt: '2026-12-09T14:30:00.000Z', wanted: 100, posts: [feedPost()] });
   assert.match(md, /- Posts: 1 \(asked for 100\)\n/);
 });
+
+test('a crosspost link to another subreddit comes out absolute', () => {
+  const md = toFeedMarkdown({
+    url: 'https://www.reddit.com/r/synthtest/', capturedAt: '2026-12-09T14:30:00.000Z',
+    posts: [feedPost({ postType: 'crosspost', link: '/r/elsewhere/comments/xyz/original/', body: null })],
+  });
+  assert.match(md, /- Link: https:\/\/www\.reddit\.com\/r\/elsewhere\/comments\/xyz\/original\/\n/);
+});
