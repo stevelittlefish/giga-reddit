@@ -99,7 +99,8 @@ function initFeed(tab, section, status, buttons) {
         } else {
           await save(text, feedFilename(data, format), format === 'md' ? 'text/markdown' : 'application/json');
         }
-        status.textContent = `${action === 'copy' ? 'Copied' : 'Saved'} ${data.posts.length} posts.`;
+        status.textContent = `${action === 'copy' ? 'Copied' : 'Saved'} ${data.posts.length} posts.`
+          + (data.watched ? '' : ' Reload the page to catch posts Reddit drops as you scroll.');
       } catch (error) {
         status.textContent = `Export failed: ${error.message || error}`;
       } finally {

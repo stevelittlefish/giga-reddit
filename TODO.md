@@ -17,7 +17,7 @@ described in the [README](README.md), and the working rules are in
 - [x] JSON output.
 - [x] Copy to clipboard and save as a file from the popup.
 - [x] Right-click a comment to copy one reply chain: the post down to that comment, fetching ancestors that "Continue this thread" pages hide.
-- [x] Export a subreddit's feed (every post loaded in the page) as Markdown or JSON from the same popup buttons, with estimated up and down votes worked out from the score and upvote ratio.
+- [x] Export a subreddit's feed (every post loaded in the page) as Markdown or JSON from the same popup buttons, with estimated up and down votes worked out from the score and upvote ratio. Long feeds drop old faceplate-batch groups from the page as you scroll, so feed-watch.js keeps each post as it's removed.
 - [x] Show the reply chain in its own tab, loading hidden ancestors a batch at a time on request, instead of copying blind. Each fetched page turned out to add only about one ancestor, so a fixed limit cut deep chains short.
 
 ## Media downloader

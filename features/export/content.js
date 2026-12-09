@@ -33,19 +33,30 @@ giga.export.capture = async function ({ maxClicks = 25 } = {}) {
   };
 };
 
-// Every post a subreddit feed has loaded, in page order. No scrolling and no
-// clicking: whatever the master scrolled into the page is what gets read.
-// Posts inside another post (a crosspost's original, if Reddit nests one) are
-// skipped so nothing is counted twice.
+// Every post the subreddit feed has shown since the page loaded, in feed
+// order. No scrolling and no clicking: whatever the master scrolled past is
+// what gets read. Reddit removes old posts from long feeds, so the ones
+// feed-watch.js kept are merged with the ones still on the page. Posts inside
+// another post (a crosspost's original, if Reddit nests one) are skipped so
+// nothing is counted twice.
 giga.export.captureFeed = function () {
   const shared = giga.shared.selectors;
-  const posts = [...document.querySelectorAll(shared.post)]
-    .filter(post => !(post.parentElement && post.parentElement.closest(shared.post)));
-  if (!posts.length) throw new Error('No posts found on this page. Wait for the feed to load, then try again.');
+  const watch = giga.export.feedWatch;
+  const kept = watch && watch.path === location.pathname ? watch.removed : new Map();
+  const posts = new Map(kept);
+  for (const post of document.querySelectorAll(shared.post)) {
+    if (post.parentElement && post.parentElement.closest(shared.post)) continue;
+    const data = giga.export.readPost(post);
+    posts.set(data.id || `unknown-${posts.size}`, data);
+  }
+  if (!posts.size) throw new Error('No posts found on this page. Wait for the feed to load, then try again.');
+  // Feed order is feedindex. Anything without one goes last, in the order found.
+  const order = post => (post.feedIndex === null ? Infinity : post.feedIndex);
   return {
     url: location.href,
     capturedAt: new Date().toISOString(),
-    posts: posts.map(giga.export.readPost),
+    watched: Boolean(watch),
+    posts: [...posts.values()].sort((a, b) => order(a) - order(b)),
   };
 };
 
@@ -111,6 +122,8 @@ giga.export.readPost = function (post) {
     score: giga.export.number(attr('score')),
     upvoteRatio: giga.export.number(attr('upvote-ratio')),
     commentCount: giga.export.number(attr('comment-count')),
+    // Position in a subreddit feed; null on a thread page.
+    feedIndex: giga.export.number(attr('feedindex')),
     flair: flair ? flair.textContent.trim().replace(/\s+/g, ' ') : null,
     body: body ? giga.export.readTree(body) : null,
   };
